@@ -1,0 +1,15 @@
+{
+  "name": "vegaflair",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.6.1",
+    "express": "^4.18.4",
+    "nodemailer": "^6.9.4"
+  }
+}

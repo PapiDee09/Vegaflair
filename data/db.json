@@ -1,0 +1,101 @@
+{
+  "products": [
+    {
+      "id": 1,
+      "name": "Velvet Sovereign",
+      "category": "New Arrivals",
+      "description": "Evening Dress",
+      "price": 980,
+      "image": "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80",
+      "featured": 1
+    },
+    {
+      "id": 2,
+      "name": "Golden Hour Coat",
+      "category": "New Arrivals",
+      "description": "Tailored Layer",
+      "price": 760,
+      "image": "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80",
+      "featured": 1
+    },
+    {
+      "id": 3,
+      "name": "Moonlit Set",
+      "category": "New Arrivals",
+      "description": "Silk Ensemble",
+      "price": 840,
+      "image": "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=80",
+      "featured": 1
+    },
+    {
+      "id": 4,
+      "name": "Velour Aura",
+      "category": "New Arrivals",
+      "description": "Signature Gown",
+      "price": 1240,
+      "image": "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80",
+      "featured": 1
+    }
+  ],
+  "cart": [],
+  "users": [
+    {
+      "id": 1,
+      "email": "client@vegaflair.test",
+      "password": "$2a$10$BgeBb5NkAtm4GUzh1Z75ieJ8ABRtMCmKKV2cbVwkr3O6GZN2LoB.u",
+      "name": "Valentina",
+      "balance": 1250,
+      "discount": 0.12,
+      "essentials": [
+        "Tailored Measurements",
+        "Preferred Palette: Burnt Matte Orange",
+        "Size: 36"
+      ],
+      "verified": true
+    },
+    {
+      "id": 2,
+      "email": "testuser@example.com",
+      "password": "$2a$10$dEefIArY92qTQBlXArH/Vu6aXIaOJs/8TvQCD8yFj7ybfYr7DMG2m",
+      "name": "Test User",
+      "balance": 650,
+      "discount": 0.05,
+      "essentials": [
+        "Welcome consultation booked",
+        "Style profile saved",
+        "Complimentary fabric swatch"
+      ],
+      "verified": false,
+      "otpCode": "842705",
+      "otpExpiresAt": "2026-07-04T13:03:21.206Z"
+    },
+    {
+      "id": 3,
+      "email": "donaldmakele@gmail.com",
+      "password": "$2a$10$dWfrGVqLI4RDhUSBu8UkQewCdnBYwwbZhspoH1BF9e0Fn32UoP2RO",
+      "name": "Donald",
+      "balance": 650,
+      "discount": 0.05,
+      "essentials": [
+        "Welcome consultation booked",
+        "Style profile saved",
+        "Complimentary fabric swatch"
+      ],
+      "verified": true
+    }
+  ],
+  "sessions": [
+    {
+      "token": "89a3cb1eb7bc369364dee3e8dce0e4f2b070",
+      "userId": 1,
+      "createdAt": "2026-07-03T05:40:47.292Z",
+      "expiresAt": "2026-07-03T06:40:47.284Z"
+    },
+    {
+      "token": "dbda6b6a08381ccdc06e3959251aeb79298f",
+      "userId": 3,
+      "createdAt": "2026-07-07T08:46:03.766Z",
+      "expiresAt": "2026-07-07T09:46:03.765Z"
+    }
+  ]
+}

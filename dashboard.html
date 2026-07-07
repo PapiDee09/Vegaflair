@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VEGAFLAIR | Client Dashboard</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="nav-shell">
+      <nav class="navbar">
+        <a href="index.html" class="brand">
+          <img src="logo.png/ChatGPT Image Jul 2, 2026, 01_51_00 PM.png" alt="VEGAFLAIR logo" />
+          <span>VEGAFLAIR</span>
+        </a>
+        <div class="nav-links" id="navLinks">
+          <a href="index.html">Home</a>
+          <a href="collections.html">Collections</a>
+          <a href="custom-designs.html">Custom Designs</a>
+          <a href="arrivals.html">New Arrivals</a>
+          <a href="consultations.html">Consultations</a>
+          <a href="about.html">About</a>
+          <a href="cart.html">Cart</a>
+        </div>
+        <a href="account.html" class="icon-link account-icon" aria-label="Account portal">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="1.8" />
+            <path d="M5 21C5 16.5817 8.58172 13 13 13H11C15.4183 13 19 16.5817 19 21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </a>
+      </nav>
+    </header>
+
+    <main class="page-shell">
+      <section class="page-hero reveal">
+        <p class="eyebrow">Welcome</p>
+        <h1 id="profileName">Client</h1>
+        <p id="profileEmail" class="hero-subtext">—</p>
+      </section>
+
+      <section class="consultation reveal">
+        <div class="consultation-card profile-card">
+          <h3>Your Profile</h3>
+          <p><strong>Balance:</strong> <span id="profileBalance">$0</span></p>
+          <p><strong>Discount:</strong> <span id="profileDiscount">0%</span></p>
+          <p id="discountNote" class="profile-note">Add 5 or more pieces to your cart to unlock a 20% total order discount.</p>
+          <div class="measurements-header">
+            <h4>Measurements</h4>
+            <div class="measurement-actions">
+              <button id="editStartingBtn" class="btn btn-outline btn-small">Edit Starting</button>
+              <button id="editCurrentBtn" class="btn btn-outline btn-small">Edit Current</button>
+            </div>
+          </div>
+          <ul id="profileMeasurements" class="measurements-list"></ul>
+          <div id="measurementFormContainer" class="measurement-form hidden">
+            <h4 id="measurementFormTitle">Update measurements</h4>
+            <form id="measurementForm">
+              <label>Bust<input id="inputBust" type="text" placeholder="34" /></label>
+              <label>Waist<input id="inputWaist" type="text" placeholder="26" /></label>
+              <label>Hips<input id="inputHips" type="text" placeholder="38" /></label>
+              <label>Shoulders<input id="inputShoulders" type="text" placeholder="15" /></label>
+              <label>Sleeve<input id="inputSleeve" type="text" placeholder="24" /></label>
+              <label>Full length<input id="inputFullLength" type="text" placeholder="46" /></label>
+              <div class="measurement-form-actions">
+                <button type="submit" class="btn btn-dark">Save Measurements</button>
+                <button id="cancelMeasurementBtn" type="button" class="btn btn-outline">Cancel</button>
+              </div>
+            </form>
+          </div>
+          <div class="orders-panel" style="margin-top:1.5rem;">
+            <h4>Recent Orders</h4>
+            <div id="profileOrders"><p>Loading orders…</p></div>
+          </div>
+          <div style="margin-top:1rem;display:flex;gap:0.6rem;align-items:center;">
+            <button id="logoutBtn" class="btn btn-outline">Sign out</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
