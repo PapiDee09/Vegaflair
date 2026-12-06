@@ -72,19 +72,20 @@ describe('Documents, QR Sessions, 9-Section Sheets Sync, Backups & Attribution',
 
       const expiredQr = await createQrUploadSession(h.env, {
         ownerId: 'owner-1',
-        baseUrl: 'http://127.0.0.1:8787',
+        baseUrl: 'http://192.168.1.50:8787',
         ttlMs: -500,
       });
       const expCheck = await validateUploadSessionToken(h.env, expiredQr.token);
       assert.equal(expCheck.ok, false);
       if (!expCheck.ok) assert.equal(expCheck.status, 410);
 
-      // Valid QR upload session with multi-file upload via HTTP endpoint
+      // Valid QR upload session with multi-file upload via HTTP endpoint (non-loopback origin)
       const qr = await createQrUploadSession(h.env, {
         ownerId: 'owner-1',
-        baseUrl: 'http://127.0.0.1:8787',
+        baseUrl: 'http://192.168.1.50:8787',
       });
       assert.ok(qr.qrSvg.includes('<svg'));
+      assert.ok(qr.uploadUrl.startsWith('http://192.168.1.50:8787/mobile-upload?token='));
 
       const uploadRes = await h.request(`/api/upload-sessions/upload?token=${encodeURIComponent(qr.token)}`, {
         method: 'POST',
@@ -107,20 +108,34 @@ describe('Documents, QR Sessions, 9-Section Sheets Sync, Backups & Attribution',
       assert.equal(uploadRes.status, 201);
       assert.equal(uploadRes.json.count, 2);
 
-      const uploads = uploadRes.json.uploads as Array<{
-        document: { id: string };
+      // Verify phone-scoped upload receipt does NOT leak client PII or proposed matches
+      const receipts = uploadRes.json.uploads as Array<Record<string, unknown>>;
+      assert.equal(receipts[0]!.proposedMatch, undefined);
+      assert.equal(receipts[0]!.extractedFields, undefined);
+      assert.ok(typeof receipts[0]!.documentCode === 'string');
+
+      // Fetch full parsed documents via authenticated Owner Atelier endpoint
+      const ownerDocsRes = await h.request('/api/owner/documents', {
+        headers: { authorization: `Bearer ${h.ownerToken}` },
+      });
+      assert.equal(ownerDocsRes.status, 200);
+      const ownerDocs = ownerDocsRes.json.documents as Array<{
+        id: string;
+        original_filename: string;
         uncertaintyFlags: Array<{ field: string }>;
         extractedFields: { units: string; waist: number | null };
       }>;
+      const docV1 = ownerDocs.find((d) => d.original_filename === 'amara-v1.txt')!;
+      const docReject = ownerDocs.find((d) => d.original_filename === 'amara-reject.txt')!;
 
       // Uncertainty highlighted for "Waist: 71?" (never guessed!) and units preserved as cm
-      assert.equal(uploads[0]!.extractedFields.units, 'cm');
-      assert.equal(uploads[0]!.extractedFields.waist, null);
-      assert.ok(uploads[0]!.uncertaintyFlags.some((f) => f.field === 'waist'));
+      assert.equal(docV1.extractedFields.units, 'cm');
+      assert.equal(docV1.extractedFields.waist, null);
+      assert.ok(docV1.uncertaintyFlags.some((f) => f.field === 'waist'));
 
       // Rejected document does NOT create measurements
       const rej = await reviewUploadedDocument(h.env, {
-        documentId: uploads[1]!.document.id,
+        documentId: docReject.id,
         ownerId: 'owner-1',
         decision: 'rejected',
         reviewNotes: 'Illegible photo',
@@ -131,7 +146,7 @@ describe('Documents, QR Sessions, 9-Section Sheets Sync, Backups & Attribution',
 
       // Wrong-client attachment prevention
       const mismatch = await reviewUploadedDocument(h.env, {
-        documentId: uploads[0]!.document.id,
+        documentId: docV1.id,
         ownerId: 'owner-1',
         decision: 'approved',
         clientId: cliB!.id,
@@ -142,7 +157,7 @@ describe('Documents, QR Sessions, 9-Section Sheets Sync, Backups & Attribution',
 
       // Owner corrects Waist and approves v1
       const app1 = await reviewUploadedDocument(h.env, {
-        documentId: uploads[0]!.document.id,
+        documentId: docV1.id,
         ownerId: 'owner-1',
         decision: 'approved',
         clientId: cliA!.id,

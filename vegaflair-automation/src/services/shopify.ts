@@ -2,6 +2,7 @@ import type { ClientRow, Env, OrderRow, OrderStage } from '../types.js';
 import { sha256Hex, verifyShopifyHmac } from '../utils/crypto.js';
 import { generateOrderCode, newUuid, nowIso, recordAuditLog } from '../utils/ids.js';
 import { nameSimilarity, normalizeNigerianPhone } from '../utils/phone.js';
+import { resolveWebhookSecret } from '../utils/security.js';
 import { normalizeAcquisitionSource, recordAttributionEvent } from './attribution.js';
 import { syncOrderToSheets } from './sheets.js';
 
@@ -230,7 +231,13 @@ export async function receiveShopifyWebhook(
     webhookIdHeader: string | null;
   }
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const secret = env.SHOPIFY_WEBHOOK_SECRET ?? 'vegaflair-local-shopify-hmac-secret';
+  const secret = resolveWebhookSecret(env, 'shopify');
+  if (!secret) {
+    return {
+      status: 503,
+      body: { error: 'SHOPIFY_WEBHOOK_SECRET is not configured for non-simulated mode', code: 'WEBHOOK_SECRET_MISSING' },
+    };
+  }
 
   // 1. Bounded size
   const byteLen = new TextEncoder().encode(params.rawBody).byteLength;

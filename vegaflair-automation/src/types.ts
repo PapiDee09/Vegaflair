@@ -15,6 +15,18 @@ export interface ObjectStoreAdapter {
   delete(key: string): Promise<void>;
 }
 
+export interface OcrResult {
+  text: string;
+  confidence: number | null;
+  engine: string;
+  warnings: string[];
+}
+
+export interface OcrAdapter {
+  readonly mode: 'local_tesseract_wasm' | 'remote_ocr_service' | 'unavailable';
+  recognizeImage(bytes: Uint8Array, mimeType: string): Promise<OcrResult>;
+}
+
 export interface Env {
   DB: D1Database;
   BACKUPS_BUCKET?: R2Bucket;
@@ -22,6 +34,7 @@ export interface Env {
   // Runtime adapters injected for local Node dev/testing; fall back to R2 or in-memory in Worker
   LOCAL_BACKUP_STORE?: ObjectStoreAdapter;
   LOCAL_DOCUMENT_STORE?: ObjectStoreAdapter;
+  OCR_ADAPTER?: OcrAdapter;
   STATIC_ASSETS?: (pathname: string) => Promise<Response | null>;
 
   // Config vars
@@ -34,12 +47,16 @@ export interface Env {
   SIMULATION_MODE?: string;
   GOOGLE_SHEETS_MODE?: string;
   BACKUP_ADAPTER_MODE?: string;
+  PUBLIC_APP_URL?: string;
+  MOBILE_UPLOAD_BASE_URL?: string;
+  OCR_SERVICE_URL?: string;
 
   // Secrets (from .dev.vars or Worker secrets — never hardcoded in production)
   WHATSAPP_VERIFY_TOKEN?: string;
   WHATSAPP_APP_SECRET?: string;
   SHOPIFY_WEBHOOK_SECRET?: string;
   BACKUP_ENCRYPTION_KEY?: string;
+  OWNER_PASSCODE?: string;
   OWNER_DEMO_PASSCODE?: string;
   SESSION_SIGNING_SECRET?: string;
   GOOGLE_SHEETS_SPREADSHEET_ID?: string;

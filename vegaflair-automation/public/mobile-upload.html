@@ -78,10 +78,21 @@
           return;
         }
 
+        let remainingFiles = Number(valData.remainingFiles ?? 0);
+        const expiresLabel = valData.expiresAt ? new Date(valData.expiresAt).toLocaleTimeString() : '';
+
+        function renderMeta() {
+          metaEl.innerHTML = `<span>Scope: <strong>${valData.scope}</strong></span><span>Remaining files: <strong>${remainingFiles}</strong></span>${expiresLabel ? `<span>Expires: <strong>${expiresLabel}</strong></span>` : ''}`;
+          if (remainingFiles <= 0) {
+            document.getElementById('qrCameraInput').disabled = true;
+            document.getElementById('qrFilesInput').disabled = true;
+          }
+        }
+
         alertEl.className = 'alert alert-success';
         alertEl.textContent = 'Upload session verified. Capture or select measurement documents below.';
         cardEl.classList.remove('hidden');
-        metaEl.innerHTML = `<span>Scope: <strong>${valData.scope}</strong></span><span>Remaining files: <strong>${valData.remainingFiles}</strong></span>`;
+        renderMeta();
 
         async function uploadFiles(files) {
           if (!files || files.length === 0) return;
@@ -96,9 +107,16 @@
             logEl.insertAdjacentHTML('afterbegin', `<div class="alert alert-danger">${d.error || 'Upload failed.'}</div>`);
             return;
           }
+          if (typeof d.remainingFiles === 'number') {
+            remainingFiles = d.remainingFiles;
+            renderMeta();
+          }
+          const codes = Array.isArray(d.uploads)
+            ? d.uploads.map((u) => u.documentCode).filter(Boolean).join(', ')
+            : '';
           logEl.insertAdjacentHTML(
             'afterbegin',
-            `<div class="alert alert-success">Uploaded ${d.count} file(s) cleanly! Return to the VEGAFLAIR Owner Atelier to review and approve extracted measurements.</div>`
+            `<div class="alert alert-success">Uploaded ${d.count} file(s)${codes ? ` (${codes})` : ''} cleanly! Return to the VEGAFLAIR Owner Atelier to review and approve extracted measurements.</div>`
           );
         }
 

@@ -6,4 +6,8 @@ WHATSAPP_APP_SECRET=vegaflair-local-meta-app-secret
 SHOPIFY_WEBHOOK_SECRET=vegaflair-local-shopify-hmac-secret
 BACKUP_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 OWNER_DEMO_PASSCODE=vegaflair-owner-2026
+# Required for non-simulated / production mode (must be >= 12 chars and NEVER the demo passcode):
+# OWNER_PASSCODE=replace-with-strong-production-passcode
 SESSION_SIGNING_SECRET=vegaflair-local-session-secret
+# Optional phone-reachable URL for desktop-to-mobile QR upload (never use localhost/127.0.0.1):
+# PUBLIC_APP_URL=https://your-lan-or-tunnel-host

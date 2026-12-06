@@ -1056,12 +1056,25 @@
       const box = $('qrSessionBox');
       box.classList.remove('hidden');
       box.innerHTML = `
-        <span class="badge badge-success">Scoped 15-Min Upload Session</span>
+        <span class="badge badge-success">Scoped 10-Min Upload Session · ${esc(r.data.origin || '')}</span>
         <div class="qr-frame">${r.data.qrSvg}</div>
         <p style="font-size:0.84rem;">${esc(r.data.securityNote)}</p>
-        <a href="${esc(r.data.uploadUrl)}" target="_blank" class="btn btn-primary">Open Mobile Upload Link ↗</a>
+        <div class="row" style="justify-content:center;">
+          <a href="${esc(r.data.uploadUrl)}" target="_blank" class="btn btn-primary">Open Mobile Upload Link ↗</a>
+          <button type="button" id="revokeQrSessionBtn" class="btn btn-outline">Revoke QR</button>
+        </div>
         <p class="mono muted" style="font-size:0.75rem;word-break:break-all;">${esc(r.data.uploadUrl)}</p>
       `;
+      $('revokeQrSessionBtn').addEventListener('click', async () => {
+        const rev = await api(`/api/owner/upload-sessions/${r.data.sessionId}/revoke`, { method: 'POST', body: '{}' });
+        if (rev.ok) {
+          box.classList.add('hidden');
+          box.innerHTML = '';
+          showAlert('QR upload session revoked immediately. That QR code can no longer upload files.', 'info');
+        } else {
+          showAlert(rev.data.error || 'Could not revoke QR session.', 'danger');
+        }
+      });
     });
 
     document.querySelectorAll('.review-doc-btn').forEach((btn) => {
@@ -1492,6 +1505,19 @@
     });
   }
 
-  // Boot
-  loadOwnerHome();
+  // Boot: inspect health to gate simulated-only UI hints & controls truthfully
+  (async function bootOwner() {
+    const h = await api('/api/health');
+    if (h.ok) {
+      const sim = Boolean(h.data.simulationMode);
+      const hint = $('ownerSimPassHint');
+      if (sim && hint) {
+        hint.textContent = 'Local simulated prototype only — demo passcode: vegaflair-owner-2026 (strictly disabled outside local simulation).';
+        hint.classList.remove('hidden');
+      } else if (!sim && $('openSimLabBtn')) {
+        $('openSimLabBtn').classList.add('hidden');
+      }
+    }
+    await loadOwnerHome();
+  })();
 })();

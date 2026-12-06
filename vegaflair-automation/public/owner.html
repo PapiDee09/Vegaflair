@@ -45,8 +45,9 @@
           <form id="ownerLoginForm" class="stack">
             <div class="field" style="margin:0;">
               <label for="ownerPasscode">Owner Passcode</label>
-              <input id="ownerPasscode" class="input mono" type="password" value="vegaflair-owner-2026" required />
+              <input id="ownerPasscode" class="input mono" type="password" placeholder="Enter owner passcode" autocomplete="current-password" required />
             </div>
+            <p id="ownerSimPassHint" class="muted hidden" style="font-size:0.8rem;margin:0;"></p>
             <button type="submit" class="btn btn-primary btn-block">Enter Owner Atelier</button>
           </form>
         </div>

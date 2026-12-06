@@ -10,7 +10,9 @@ import {
 import {
   createQrUploadSession,
   ingestUploadedDocument,
+  resolveMobileUploadOrigin,
   reviewUploadedDocument,
+  revokeQrUploadSession,
   validateUploadSessionToken,
 } from './services/documents.js';
 import {
@@ -63,6 +65,7 @@ import {
   readJsonBody,
 } from './utils/http.js';
 import { newUuid } from './utils/ids.js';
+import { isSimulatedLocalMode, PUBLISHED_DEMO_OWNER_PASSCODE, resolveWebhookSecret } from './utils/security.js';
 
 function sessionCookieHeader(token: string, cookieName: string, clear = false): string {
   if (clear) {
@@ -121,21 +124,54 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
   const { pathname } = url;
   const method = request.method.toUpperCase();
 
-  // Health & system status
+  // Health & system status (truthfully separates running local services from simulated external adapters)
   if (method === 'GET' && pathname === '/api/health') {
+    const isSim = isSimulatedLocalMode(env);
+    const mobileOrigin = resolveMobileUploadOrigin(env, request);
+    const ocrMode = env.OCR_ADAPTER
+      ? env.OCR_ADAPTER.mode
+      : env.OCR_SERVICE_URL
+        ? 'remote_ocr_service'
+        : 'unavailable';
+
     return jsonResponse({
       status: 'ok',
       brand: env.BRAND_NAME ?? 'VEGAFLAIR',
-      environment: env.ENVIRONMENT ?? 'development',
-      simulationMode: (env.SIMULATION_MODE ?? 'true') === 'true',
+      environment: env.ENVIRONMENT ?? 'unknown',
+      simulationMode: isSim,
+      mobileUploadOrigin: mobileOrigin.ok ? mobileOrigin.origin : null,
+      mobileUploadOriginSource: mobileOrigin.ok ? mobileOrigin.source : 'loopback_blocked',
+      runningServices: {
+        d1SqliteDatabase: 'running_local',
+        webhookSignatureVerification: 'running_local',
+        documentPhotoOcr: ocrMode === 'unavailable' ? 'unavailable_in_this_runtime' : `running_${ocrMode}`,
+        qrUploadSessions: mobileOrigin.ok ? 'running_non_loopback' : 'requires_non_loopback_origin',
+        encryptedColdBackupEngine: 'running_local_aes_256_gcm',
+      },
+      simulatedAdapters: {
+        metaWhatsAppCloudApi: 'simulated_not_connected_to_live_meta',
+        shopifyStorefrontWebhooks: 'simulated_not_connected_to_live_shopify',
+        googleSheetsApi:
+          env.GOOGLE_SHEETS_MODE === 'google_sheets_api'
+            ? 'contract_only_not_connected_to_live_google_sheets'
+            : 'simulated_local_d1_projection',
+        cloudflareR2Bucket: env.BACKUPS_BUCKET
+          ? 'bound_r2_bucket'
+          : 'simulated_local_filesystem_r2_adapter',
+      },
       integrations: {
         d1Database: 'local_and_functional',
         whatsappCloudApi: 'simulated_with_fixture_data',
         shopifyWebhooks: 'simulated_with_fixture_data',
-        googleSheets: env.GOOGLE_SHEETS_MODE === 'google_sheets_api' ? 'implemented_awaiting_credentials' : 'simulated_with_fixture_data',
-        cloudflareR2Backups: env.BACKUPS_BUCKET ? 'local_and_functional' : 'simulated_with_fixture_data',
-        documentExtraction: 'local_and_functional',
-        qrUploadSessions: 'local_and_functional',
+        googleSheets:
+          env.GOOGLE_SHEETS_MODE === 'google_sheets_api'
+            ? 'implemented_awaiting_credentials'
+            : 'simulated_with_fixture_data',
+        cloudflareR2Backups: env.BACKUPS_BUCKET
+          ? 'local_and_functional'
+          : 'simulated_with_fixture_data',
+        documentExtraction: ocrMode === 'unavailable' ? 'manual_review_only' : `local_ocr_${ocrMode}`,
+        qrUploadSessions: mobileOrigin.ok ? 'local_and_functional' : 'requires_non_loopback_origin',
       },
     });
   }
@@ -414,10 +450,9 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
 
     const isOwner = ownerSess?.actor_type === 'owner';
     const isOwningCustomer = custSess?.actor_type === 'customer' && custSess.client_id && conv.client_id === custSess.client_id;
-    const isSim = (env.SIMULATION_MODE ?? 'true') === 'true';
 
-    if (!isOwner && !isOwningCustomer && !isSim) {
-      return errorResponse('Unauthorized access to conversation.', 403);
+    if (!isOwner && !isOwningCustomer) {
+      return errorResponse('Unauthorized access to conversation.', 403, 'FORBIDDEN');
     }
 
     const msgs = await env.DB
@@ -439,7 +474,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
 
     const res = await authenticateOwner(env, String(parsed.data.passcode ?? ''));
-    if (!res.ok) return errorResponse(res.error, res.status);
+    if (!res.ok) return errorResponse(res.error, res.status, res.code);
     return jsonResponse(res, 200, {
       'set-cookie': sessionCookieHeader(res.sessionToken, 'vgf_owner_session'),
     });
@@ -713,16 +748,30 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     if (owner instanceof Response) return owner;
     const parsed = await readJsonBody<Record<string, unknown>>(request);
     const data = parsed.ok ? parsed.data : {};
-    const baseUrl = `${url.protocol}//${url.host}`;
+    const overrideBaseUrl = data.baseUrl ? String(data.baseUrl) : null;
+    const resolvedOrigin = resolveMobileUploadOrigin(env, request, overrideBaseUrl);
+    if (!resolvedOrigin.ok) {
+      return errorResponse(resolvedOrigin.error, 422, resolvedOrigin.code);
+    }
 
     const session = await createQrUploadSession(env, {
       ownerId: owner.actor_id,
-      baseUrl,
+      baseUrl: resolvedOrigin.origin,
       clientId: data.clientId ? String(data.clientId) : null,
       orderId: data.orderId ? String(data.orderId) : null,
+      ttlMs: data.ttlMs ? Number(data.ttlMs) : undefined,
       maxFiles: data.maxFiles ? Number(data.maxFiles) : 10,
     });
-    return jsonResponse(session, 201);
+    return jsonResponse({ ...session, originSource: resolvedOrigin.source }, 201);
+  }
+
+  if (pathname.match(/^\/api\/owner\/upload-sessions\/[^/]+\/revoke$/) && method === 'POST') {
+    const owner = await requireOwner(request, env);
+    if (owner instanceof Response) return owner;
+    const sessionId = pathname.split('/')[4]!;
+    const res = await revokeQrUploadSession(env, sessionId, owner.actor_id);
+    if (!res.ok) return errorResponse(res.error, res.status);
+    return jsonResponse(res);
   }
 
   // Publicly accessible ONLY with a valid scoped QR upload token (never exposes client records!)
@@ -743,8 +792,10 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     let uploadSessionId: string | null = null;
     let hintClientId: string | null = null;
     let hintOrderId: string | null = null;
+    let remainingSessionQuota: number | null = null;
+    const isQrScopedUpload = pathname === '/api/upload-sessions/upload';
 
-    if (pathname === '/api/owner/documents/upload') {
+    if (!isQrScopedUpload) {
       const owner = await requireOwner(request, env);
       if (owner instanceof Response) return owner;
       uploadedBy = owner.actor_id;
@@ -756,6 +807,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       uploadSessionId = valid.session.id;
       hintClientId = valid.session.client_id;
       hintOrderId = valid.session.order_id;
+      remainingSessionQuota = valid.session.max_files - valid.session.used_count;
     }
 
     const ct = request.headers.get('content-type') ?? '';
@@ -763,14 +815,24 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
 
     if (ct.includes('multipart/form-data')) {
       const form = await request.formData();
-      if (!hintClientId && form.get('clientId')) hintClientId = String(form.get('clientId'));
-      if (!hintOrderId && form.get('orderId')) hintOrderId = String(form.get('orderId'));
-      const ocrHint = form.get('ocrTextHint') ? String(form.get('ocrTextHint')) : null;
+      // Only authenticated owners may supply clientId/orderId overrides; QR phone uploads stay strictly bound to session scope
+      if (!isQrScopedUpload) {
+        if (!hintClientId && form.get('clientId')) hintClientId = String(form.get('clientId'));
+        if (!hintOrderId && form.get('orderId')) hintOrderId = String(form.get('orderId'));
+      }
+      const ocrHint = !isQrScopedUpload && form.get('ocrTextHint') ? String(form.get('ocrTextHint')) : null;
       const files = form.getAll('files').concat(form.getAll('file'));
       const fileList = files.filter((f): f is File => typeof f !== 'string');
 
       if (fileList.length === 0) {
         return errorResponse('Please select at least one image, PDF, or text file to upload.', 400);
+      }
+      if (remainingSessionQuota !== null && fileList.length > remainingSessionQuota) {
+        return errorResponse(
+          `Upload exceeds remaining QR session quota (${remainingSessionQuota} file(s) remaining).`,
+          429,
+          'UPLOAD_SESSION_QUOTA_EXCEEDED'
+        );
       }
 
       for (const f of fileList) {
@@ -804,8 +866,10 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       }>(request, 14 * 1024 * 1024);
       if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
 
-      if (!hintClientId && parsed.data.clientId) hintClientId = parsed.data.clientId;
-      if (!hintOrderId && parsed.data.orderId) hintOrderId = parsed.data.orderId;
+      if (!isQrScopedUpload) {
+        if (!hintClientId && parsed.data.clientId) hintClientId = parsed.data.clientId;
+        if (!hintOrderId && parsed.data.orderId) hintOrderId = parsed.data.orderId;
+      }
 
       const items = parsed.data.files ?? [
         {
@@ -816,6 +880,14 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           ocrTextHint: parsed.data.ocrTextHint,
         },
       ];
+
+      if (remainingSessionQuota !== null && items.length > remainingSessionQuota) {
+        return errorResponse(
+          `Upload exceeds remaining QR session quota (${remainingSessionQuota} file(s) remaining).`,
+          429,
+          'UPLOAD_SESSION_QUOTA_EXCEEDED'
+        );
+      }
 
       for (const item of items) {
         let bytes: Uint8Array;
@@ -834,7 +906,7 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
           uploadSessionId,
           hintClientId,
           hintOrderId,
-          ocrTextHint: item.ocrTextHint,
+          ocrTextHint: isQrScopedUpload ? null : item.ocrTextHint,
         });
         if (!res.ok) {
           return errorResponse(res.error, res.status, res.code);
@@ -843,7 +915,26 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
       }
     }
 
-    return jsonResponse({ ok: true, count: uploadedResults.length, uploads: uploadedResults }, 201);
+    const remainingAfter =
+      remainingSessionQuota !== null ? Math.max(0, remainingSessionQuota - uploadedResults.length) : undefined;
+
+    return jsonResponse(
+      {
+        ok: true,
+        count: uploadedResults.length,
+        ...(remainingAfter !== undefined ? { remainingFiles: remainingAfter } : {}),
+        uploads: isQrScopedUpload
+          ? uploadedResults.map((u) => ({
+              // Phone upload response exposes minimal receipt only — zero client PII or proposed client match!
+              documentCode: (u.document as Record<string, unknown>)?.document_code,
+              filename: (u.document as Record<string, unknown>)?.original_filename,
+              parsingStatus: (u.document as Record<string, unknown>)?.parsing_status,
+              ocrMeta: u.ocrMeta,
+            }))
+          : uploadedResults,
+      },
+      201
+    );
   }
 
   if (method === 'GET' && pathname === '/api/owner/documents') {
@@ -1021,9 +1112,17 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
   }
 
   // =========================================================================
-  // 7. LOCAL PROTOTYPE SIMULATION & DEMO ROLE SWITCHER (DEV-ONLY!)
+  // 7. LOCAL PROTOTYPE SIMULATION & DEMO ROLE SWITCHER (STRICTLY LOCAL SIM ONLY!)
   // =========================================================================
-  const isSimMode = (env.SIMULATION_MODE ?? 'true') === 'true';
+  const isSimMode = isSimulatedLocalMode(env);
+
+  if (pathname.startsWith('/api/dev/') && !isSimMode) {
+    return errorResponse(
+      'Demo and simulation endpoints are disabled outside local simulated mode.',
+      403,
+      'DEMO_ENDPOINTS_DISABLED'
+    );
+  }
 
   if (isSimMode && method === 'GET' && pathname === '/api/dev/personas') {
     const clients = await env.DB
@@ -1047,8 +1146,8 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     if (!parsed.ok) return errorResponse(parsed.error, parsed.status);
 
     if (parsed.data.role === 'owner') {
-      const auth = await authenticateOwner(env, env.OWNER_DEMO_PASSCODE ?? 'vegaflair-owner-2026');
-      if (!auth.ok) return errorResponse(auth.error, auth.status);
+      const auth = await authenticateOwner(env, env.OWNER_DEMO_PASSCODE ?? PUBLISHED_DEMO_OWNER_PASSCODE);
+      if (!auth.ok) return errorResponse(auth.error, auth.status, auth.code);
       return jsonResponse(
         { ok: true, role: 'owner', owner: auth.owner, sessionToken: auth.sessionToken },
         200,
@@ -1134,7 +1233,9 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     };
 
     const rawBody = JSON.stringify(waPayload);
-    const sig = `sha256=${await hmacSha256Hex(env.WHATSAPP_APP_SECRET ?? 'vegaflair-local-meta-app-secret', rawBody)}`;
+    const waSecret = resolveWebhookSecret(env, 'whatsapp_app');
+    if (!waSecret) return errorResponse('WhatsApp secret missing', 503);
+    const sig = `sha256=${await hmacSha256Hex(waSecret, rawBody)}`;
     const res = await receiveWhatsAppWebhookPost(env, rawBody, sig);
     return jsonResponse({ simulatedTransport: 'signed_meta_webhook_adapter', ...res.body }, res.status);
   }
@@ -1195,7 +1296,9 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
     };
 
     const rawBody = JSON.stringify(shopifyPayload);
-    const hmac = await hmacSha256Base64(env.SHOPIFY_WEBHOOK_SECRET ?? 'vegaflair-local-shopify-hmac-secret', rawBody);
+    const shopifySecret = resolveWebhookSecret(env, 'shopify');
+    if (!shopifySecret) return errorResponse('Shopify secret missing', 503);
+    const hmac = await hmacSha256Base64(shopifySecret, rawBody);
     const topic = parsed.data.topic === 'orders/updated' ? 'orders/updated' : 'orders/create';
     const res = await receiveShopifyWebhook(env, {
       topic,

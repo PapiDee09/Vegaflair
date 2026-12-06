@@ -14,6 +14,7 @@ import {
   recordAuditLog,
 } from '../utils/ids.js';
 import { maskPhone, nameSimilarity, normalizeName, normalizeNigerianPhone } from '../utils/phone.js';
+import { isSimulatedLocalMode, PUBLISHED_DEMO_OWNER_PASSCODE, resolveExpectedOwnerPasscode } from '../utils/security.js';
 import { normalizeAcquisitionSource, recordAttributionEvent } from './attribution.js';
 import { syncClientToSheets, syncLeadToSheets } from './sheets.js';
 
@@ -492,7 +493,7 @@ export async function initiateClientClaimOrSignIn(
     .bind(client.id, phoneNorm.e164, ts)
     .first<{ id: string; expires_at: string; receiving_wa_id: string; claimant_phone_e164: string }>();
 
-  const isSim = (env.SIMULATION_MODE ?? 'true') === 'true';
+  const isSim = isSimulatedLocalMode(env);
 
   if (existingPending) {
     // Re-issue fresh OTP on existing claim record without creating duplicate claim rows
@@ -513,8 +514,10 @@ export async function initiateClientClaimOrSignIn(
         claimantPhoneMasked: maskPhone(existingPending.claimant_phone_e164),
         receivingWaId: existingPending.receiving_wa_id,
         expiresAt: existingPending.expires_at,
-        verificationMode: 'simulated_whatsapp_otp' as const,
-        simulationLabel: 'SIMULATED VERIFICATION — Production will send this one-time code via Official WhatsApp Business Platform',
+        verificationMode: isSim ? ('simulated_whatsapp_otp' as const) : ('whatsapp_otp_required' as const),
+        simulationLabel: isSim
+          ? 'SIMULATED VERIFICATION — Local prototype only; production sends this one-time code via Official WhatsApp Business Platform'
+          : 'A one-time verification code is required via Official WhatsApp Business Platform (never displayed in HTTP responses).',
         ...(isSim ? { demoOtpPreview: otp } : {}),
       },
     };
@@ -531,7 +534,7 @@ export async function initiateClientClaimOrSignIn(
       `INSERT INTO client_claims (
          id, client_id, claimed_client_code, claimant_phone_e164, receiving_wa_id,
          verification_code_hash, verification_mode, state, attempt_count, expires_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'simulated_whatsapp_otp', 'pending', 0, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`
     )
     .bind(
       claimId,
@@ -540,6 +543,7 @@ export async function initiateClientClaimOrSignIn(
       phoneNorm.e164,
       receivingWaId,
       otpHash,
+      isSim ? 'simulated_whatsapp_otp' : 'whatsapp_otp_required',
       expiresAt,
       ts,
       ts
@@ -560,7 +564,7 @@ export async function initiateClientClaimOrSignIn(
     action: 'verification_challenge_created',
     entityType: 'client_claim',
     entityId: claimId,
-    details: { clientCode: client.client_code, receivingWaId, purpose: input.purpose ?? 'signin' },
+    details: { clientCode: client.client_code, receivingWaId, purpose: input.purpose ?? 'signin', simulated: isSim },
   });
 
   return {
@@ -573,8 +577,10 @@ export async function initiateClientClaimOrSignIn(
       claimantPhoneMasked: maskPhone(phoneNorm.e164),
       receivingWaId,
       expiresAt,
-      verificationMode: 'simulated_whatsapp_otp' as const,
-      simulationLabel: 'SIMULATED VERIFICATION — Production will send this one-time code via Official WhatsApp Business Platform',
+      verificationMode: isSim ? ('simulated_whatsapp_otp' as const) : ('whatsapp_otp_required' as const),
+      simulationLabel: isSim
+        ? 'SIMULATED VERIFICATION — Local prototype only; production sends this one-time code via Official WhatsApp Business Platform'
+        : 'A one-time verification code is required via Official WhatsApp Business Platform (never displayed in HTTP responses).',
       ...(isSim ? { demoOtpPreview: otp } : {}),
     },
   };
@@ -906,9 +912,27 @@ export async function requestNumberChangeOrRecovery(
  * Ensures the default owner account exists and authenticates owner sessions.
  */
 export async function authenticateOwner(env: Env, passcode: string) {
-  const expectedPasscode = env.OWNER_DEMO_PASSCODE ?? 'vegaflair-owner-2026';
-  const expectedHash = await sha256Hex(expectedPasscode);
-  const submittedHash = await sha256Hex(passcode.trim());
+  const isSim = isSimulatedLocalMode(env);
+  const submitted = passcode.trim();
+
+  // Hard guard: never accept the published demonstration passcode outside simulated local mode
+  if (!isSim && submitted === PUBLISHED_DEMO_OWNER_PASSCODE) {
+    return {
+      ok: false as const,
+      status: 403,
+      code: 'DEMO_PASSCODE_DISABLED',
+      error: 'The published demonstration owner passcode is restricted to local simulated mode only.',
+    };
+  }
+
+  const resolved = resolveExpectedOwnerPasscode(env);
+  if (!resolved.ok) {
+    return { ok: false as const, status: resolved.status, code: resolved.code, error: resolved.error };
+  }
+
+  const expectedHash = await sha256Hex(resolved.passcode);
+  const submittedHash = await sha256Hex(submitted);
+  const demoHash = await sha256Hex(PUBLISHED_DEMO_OWNER_PASSCODE);
 
   // Ensure owner user row exists
   const ownerEmail = 'atelier@vegaflair.com';
@@ -930,8 +954,15 @@ export async function authenticateOwner(env: Env, passcode: string) {
     owner = { id, email: ownerEmail, full_name: 'VEGAFLAIR Creative Director', role: 'owner', passcode_hash: expectedHash };
   }
 
-  if (!timingSafeEqual(submittedHash, expectedHash) && !timingSafeEqual(submittedHash, owner.passcode_hash)) {
-    return { ok: false as const, status: 401, error: 'Invalid owner credentials.' };
+  // In non-simulated mode, only match the configured production secret (never a legacy/seeded demo hash)
+  const matchesConfigured = timingSafeEqual(submittedHash, expectedHash);
+  const matchesStoredNonDemo =
+    isSim
+      ? timingSafeEqual(submittedHash, owner.passcode_hash)
+      : !timingSafeEqual(owner.passcode_hash, demoHash) && timingSafeEqual(submittedHash, owner.passcode_hash);
+
+  if (!matchesConfigured && !matchesStoredNonDemo) {
+    return { ok: false as const, status: 401, code: 'INVALID_OWNER_CREDENTIALS', error: 'Invalid owner credentials.' };
   }
 
   const session = await createSession(env.DB, {
@@ -939,7 +970,7 @@ export async function authenticateOwner(env: Env, passcode: string) {
     actorId: owner.id,
     clientId: null,
     role: owner.role,
-    verificationMode: (env.SIMULATION_MODE ?? 'true') === 'true' ? 'simulated_owner_passcode' : 'owner_authenticated',
+    verificationMode: isSim ? 'simulated_owner_passcode' : 'owner_authenticated',
   });
 
   await recordAuditLog(env.DB, {
@@ -948,6 +979,7 @@ export async function authenticateOwner(env: Env, passcode: string) {
     action: 'owner_signed_in',
     entityType: 'user',
     entityId: owner.id,
+    details: { mode: resolved.mode },
   });
 
   return {

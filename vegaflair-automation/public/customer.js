@@ -622,6 +622,13 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Boot
-  loadCustomerDashboard();
+  // Boot: hide simulated-only controls when backend is not in simulated local mode
+  (async function bootCustomer() {
+    const h = await api('/api/health');
+    if (h.ok && !h.data.simulationMode) {
+      $('openDemoRolesBtn')?.classList.add('hidden');
+      $('simShopifyFromDashBtn')?.classList.add('hidden');
+    }
+    await loadCustomerDashboard();
+  })();
 })();

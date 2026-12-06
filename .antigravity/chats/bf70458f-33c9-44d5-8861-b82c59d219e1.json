@@ -16,6 +16,18 @@
       "created_at": "2026-12-06T03:21:20.392Z",
       "sender": "ios",
       "is_cancelled": false
+    },
+    {
+      "id": "59487910-b62a-4c76-bb53-a4d0fd5f8c9f",
+      "role": "user",
+      "content": "# VEGAFLAIR — PROTOTYPE VERIFICATION & GAP CLOSURE\n\nThe prototype has been reported as implemented. Do not restart the build, redesign the UI, deploy, or modify the existing VEGAFLAIR website.\n\nYour next responsibility is to make the existing implementation genuinely inspectable and reconcile its claims with the actual code.\n\n**1. Repository authority**\n\nYour implementation exists in `PapiDee09/Vegaflair/vegaflair-automation`, while our earlier Mac repository is `~/AI-Projects/vegaflair-automation`, with historical commit `eddd1f4`.\n\nThese are separate development histories.\n\nDo not assume they are synchronized. Do not replace the Mac project or overwrite its local D1 data. Provide a safe comparison and selective integration plan.\n\nConfirm the actual GitHub commit and its changes, including files outside `vegaflair-automation/`.\n\n**2. Open the running prototype**\n\nStart the actual application in your workspace and provide working preview URLs using your supported browser preview environment.\n\nInspect the real customer and owner interfaces, particularly at 390px mobile width.\n\nDemonstrate a complete customer journey and both separate order workflows.\n\nDo not rely on screenshots alone.\n\n**3. Document intelligence**\n\nThe current image extraction code falls back to an OCR-queued message for ordinary photographs. That is not functioning photo OCR.\n\nImplement or explicitly identify a working open-source OCR processing route suitable for mobile photographs and scanned measurements.\n\nKeep human review mandatory.\n\nDo not claim handwritten extraction works until verified using an actual synthetic measurement-image fixture.\n\n**4. Mobile QR usability**\n\nVerify that a QR generated on a desktop can actually be opened from a separate mobile device.\n\nDo not use `localhost` or `127.0.0.1` as the phone-facing address.\n\nKeep upload sessions short-lived, scoped, and secure.\n\nVerify the phone-only upload pathway independently.\n\n**5. Security boundaries**\n\nKeep the published demonstration owner passcode strictly limited to simulated local use.\n\nNever permit demo authentication or sample OTP disclosure to access real customer data.\n\nConfirm signed webhook validation and server-side order ownership checks.\n\n**6. Integration truthfulness**\n\nClearly distinguish implemented and running services from simulated adapters.\n\nMeta, Shopify, Google Sheets, and R2 must not be described as live when they are not connected.\n\nKeep WhatsApp consultation orders and Shopify storefront orders independent until they enter the common order register.\n\n**7. Verification**\n\nRun all existing tests, inspect any failures, and add focused regression checks for the gaps above.\n\nReport:\n- Actual working preview address\n- Verified user journeys\n- Tests passed and failed\n- Remaining simulated features\n- Files changed\n- Git commit status\n- Mac reconciliation approach\n- Remaining blockers before production\n\nDo not deploy, alter live credentials, or push additional changes without explicit approval.\n\nPrioritize functionality, data integrity, security, and mobile usability over additional visual polish.",
+      "status": "pending",
+      "model": "gemini-4-neon-high",
+      "client_type": "gemini-bridge",
+      "parent_message_id": null,
+      "created_at": "2026-12-06T04:10:53.140Z",
+      "sender": "ios",
+      "is_cancelled": false
     }
   ]
 }

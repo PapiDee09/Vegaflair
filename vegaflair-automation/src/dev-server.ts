@@ -1,12 +1,31 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Env } from './types.js';
 import { LocalFsObjectStore } from './adapters/fs-storage.js';
+import { TesseractOcrAdapter } from './adapters/ocr-tesseract.js';
 import { applyMigrationsFromDir, NodeSqliteD1Database } from './db/d1-node-adapter.js';
 import { seedSyntheticPrototypeData } from './db/seed.js';
 import { handleWorkerRequest } from './worker.js';
+
+function detectLanIpv4(): string | null {
+  const ifaces = os.networkInterfaces();
+  const candidates: string[] = [];
+  for (const [name, list] of Object.entries(ifaces)) {
+    if (!list) continue;
+    // Deprioritize docker/virtual bridge interfaces when a primary LAN interface exists
+    const isVirtual = /^(docker|br-|veth|virbr|lo)/i.test(name);
+    for (const addr of list) {
+      if (addr.family === 'IPv4' && !addr.internal && !addr.address.startsWith('127.')) {
+        if (!isVirtual) return addr.address;
+        candidates.push(addr.address);
+      }
+    }
+  }
+  return candidates[0] ?? null;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
@@ -74,7 +93,8 @@ function createStaticAssetResolver() {
 
 async function main() {
   const port = Number(process.env.PORT ?? 8787);
-  const host = process.env.HOST ?? '127.0.0.1';
+  const host = process.env.HOST ?? '0.0.0.0';
+  const lanIp = detectLanIpv4();
   const dbPath = path.join(localDataDir, 'vegaflair.db');
 
   const d1 = new NodeSqliteD1Database(dbPath);
@@ -84,20 +104,30 @@ async function main() {
   }
 
   const devVars = loadDotDevVars();
+  const ocrAdapter = new TesseractOcrAdapter();
+  const resolvedMobileBaseUrl =
+    process.env.PUBLIC_APP_URL ??
+    devVars.PUBLIC_APP_URL ??
+    process.env.MOBILE_UPLOAD_BASE_URL ??
+    devVars.MOBILE_UPLOAD_BASE_URL ??
+    (lanIp ? `http://${lanIp}:${port}` : undefined);
+
   const env: Env = {
     DB: d1.asD1(),
     LOCAL_BACKUP_STORE: new LocalFsObjectStore(path.join(localDataDir, 'r2-backups'), 'local_encrypted_r2_sim'),
     LOCAL_DOCUMENT_STORE: new LocalFsObjectStore(path.join(localDataDir, 'uploads'), 'memory_sim'),
+    OCR_ADAPTER: ocrAdapter,
     STATIC_ASSETS: createStaticAssetResolver(),
-    ENVIRONMENT: 'development',
+    ENVIRONMENT: process.env.ENVIRONMENT ?? 'development',
     TENANT_ID: 'vegaflair',
     BRAND_NAME: 'VEGAFLAIR',
     SHOPIFY_STOREFRONT_URL: 'https://shop.vegaflair.com',
     WHATSAPP_BUSINESS_NUMBER: '+2348090000100',
     WHATSAPP_RECEIVING_WA_ID: '2348090000100',
-    SIMULATION_MODE: 'true',
+    SIMULATION_MODE: process.env.SIMULATION_MODE ?? 'true',
     GOOGLE_SHEETS_MODE: 'simulated',
     BACKUP_ADAPTER_MODE: 'local_encrypted_r2_sim',
+    MOBILE_UPLOAD_BASE_URL: resolvedMobileBaseUrl,
     ...devVars,
   };
 
@@ -106,7 +136,7 @@ async function main() {
 
   const server = http.createServer(async (req, res) => {
     try {
-      const origin = `http://${req.headers.host ?? `${host}:${port}`}`;
+      const origin = `http://${req.headers.host ?? `127.0.0.1:${port}`}`;
       const fullUrl = new URL(req.url ?? '/', origin);
       const headers = new Headers();
       for (const [k, v] of Object.entries(req.headers)) {
@@ -150,15 +180,28 @@ async function main() {
   });
 
   server.listen(port, host, () => {
-    console.log(`\n╔══════════════════════════════════════════════════════════════╗`);
-    console.log(`║  VEGAFLAIR Smart Client Intelligence & Automation Prototype  ║`);
-    console.log(`╠══════════════════════════════════════════════════════════════╣`);
-    console.log(`║  Customer Portal : http://${host}:${port}/                      ║`);
-    console.log(`║  Owner Atelier   : http://${host}:${port}/owner                 ║`);
-    console.log(`║  Mobile QR Page  : http://${host}:${port}/mobile-upload         ║`);
-    console.log(`║  Health Status   : http://${host}:${port}/api/health            ║`);
-    console.log(`╚══════════════════════════════════════════════════════════════╝\n`);
+    const desktopBase = `http://127.0.0.1:${port}`;
+    const mobileBase = resolvedMobileBaseUrl ?? '(not configured — set PUBLIC_APP_URL)';
+    console.log(`\n╔══════════════════════════════════════════════════════════════════════╗`);
+    console.log(`║  VEGAFLAIR Smart Client Intelligence & Automation Prototype          ║`);
+    console.log(`╠══════════════════════════════════════════════════════════════════════╣`);
+    console.log(`║  Listen Address  : http://${host}:${port}                            `);
+    console.log(`║  Customer Portal : ${desktopBase}/                                   `);
+    console.log(`║  Owner Atelier   : ${desktopBase}/owner                              `);
+    console.log(`║  Phone QR Origin : ${mobileBase}                                     `);
+    console.log(`║  Photo OCR       : tesseract.js-wasm (local offline eng)             `);
+    console.log(`║  Health Status   : ${desktopBase}/api/health                         `);
+    console.log(`╚══════════════════════════════════════════════════════════════════════╝\n`);
   });
+
+  const shutdown = async () => {
+    server.close();
+    await ocrAdapter.terminate().catch(() => {});
+    d1.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 main().catch((err) => {

@@ -1,6 +1,7 @@
 import type { Env } from '../types.js';
 import { sha256Hex } from '../utils/crypto.js';
 import { nowIso } from '../utils/ids.js';
+import { isSimulatedLocalMode, PUBLISHED_DEMO_OWNER_PASSCODE } from '../utils/security.js';
 import { recordAttributionEvent } from '../services/attribution.js';
 import { createEncryptedBackupSnapshot } from '../services/backup.js';
 import { ingestUploadedDocument } from '../services/documents.js';
@@ -22,6 +23,13 @@ import {
  * Idempotent: skips if synthetic seed clients already exist.
  */
 export async function seedSyntheticPrototypeData(env: Env): Promise<{ seeded: boolean; message: string }> {
+  if (!isSimulatedLocalMode(env)) {
+    return {
+      seeded: false,
+      message: 'Synthetic prototype seeding is disabled outside simulated local mode.',
+    };
+  }
+
   const existing = await env.DB
     .prepare(`SELECT COUNT(*) as cnt FROM clients`)
     .first<{ cnt: number }>();
@@ -31,7 +39,7 @@ export async function seedSyntheticPrototypeData(env: Env): Promise<{ seeded: bo
   }
 
   const ts = nowIso();
-  const ownerPassHash = await sha256Hex(env.OWNER_DEMO_PASSCODE ?? 'vegaflair-owner-2026');
+  const ownerPassHash = await sha256Hex(env.OWNER_DEMO_PASSCODE ?? PUBLISHED_DEMO_OWNER_PASSCODE);
 
   // 1. Owner account
   await env.DB

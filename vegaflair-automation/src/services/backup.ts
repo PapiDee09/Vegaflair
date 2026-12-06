@@ -2,8 +2,7 @@ import type { Env } from '../types.js';
 import { resolveBackupStore } from '../adapters/storage.js';
 import { decryptAesGcm, encryptAesGcm, sha256Hex } from '../utils/crypto.js';
 import { generateBackupCode, newUuid, nowIso, recordAuditLog } from '../utils/ids.js';
-
-const DEFAULT_DEV_BACKUP_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+import { resolveBackupEncryptionKey } from '../utils/security.js';
 
 const SNAPSHOT_TABLES = [
   'clients',
@@ -36,7 +35,11 @@ export interface BackupSnapshotPayload {
  */
 export async function createEncryptedBackupSnapshot(env: Env, actorId: string) {
   const store = resolveBackupStore(env);
-  const encKey = env.BACKUP_ENCRYPTION_KEY ?? DEFAULT_DEV_BACKUP_KEY;
+  const keyRes = resolveBackupEncryptionKey(env);
+  if (!keyRes.ok) {
+    return { ok: false as const, status: keyRes.status, error: keyRes.error };
+  }
+  const encKey = keyRes.key;
   const ts = nowIso();
   const backupId = newUuid();
   const backupCode = await generateBackupCode(env.DB);
@@ -163,7 +166,11 @@ export async function verifyBackupIntegrity(env: Env, backupId: string) {
   }
 
   try {
-    const encKey = env.BACKUP_ENCRYPTION_KEY ?? DEFAULT_DEV_BACKUP_KEY;
+    const keyRes = resolveBackupEncryptionKey(env);
+    if (!keyRes.ok) {
+      return { ok: false as const, status: keyRes.status, error: keyRes.error };
+    }
+    const encKey = keyRes.key;
     const decryptedText = await decryptAesGcm(encryptedBytes, manifest.iv_hex, encKey);
     const actualChecksum = await sha256Hex(decryptedText);
 

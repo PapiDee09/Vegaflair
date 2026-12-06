@@ -12,6 +12,7 @@ import {
   recordAuditLog,
 } from '../utils/ids.js';
 import { normalizeNigerianPhone } from '../utils/phone.js';
+import { resolveWebhookSecret } from '../utils/security.js';
 import { normalizeAcquisitionSource, recordAttributionEvent } from './attribution.js';
 import {
   syncAppointmentToSheets,
@@ -53,7 +54,14 @@ export function verifyWhatsAppWebhookGet(url: URL, env: Env): Response {
   const mode = url.searchParams.get('hub.mode');
   const token = url.searchParams.get('hub.verify_token');
   const challenge = url.searchParams.get('hub.challenge');
-  const expectedToken = env.WHATSAPP_VERIFY_TOKEN ?? 'vegaflair-local-verify-token';
+  const expectedToken = resolveWebhookSecret(env, 'whatsapp_verify');
+
+  if (!expectedToken) {
+    return new Response(JSON.stringify({ error: 'WHATSAPP_VERIFY_TOKEN is not configured' }), {
+      status: 503,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
+  }
 
   if (mode === 'subscribe' && token && token === expectedToken && challenge) {
     return new Response(challenge, {
@@ -202,7 +210,13 @@ export async function receiveWhatsAppWebhookPost(
   status: number;
   body: Record<string, unknown>;
 }> {
-  const appSecret = env.WHATSAPP_APP_SECRET ?? 'vegaflair-local-meta-app-secret';
+  const appSecret = resolveWebhookSecret(env, 'whatsapp_app');
+  if (!appSecret) {
+    return {
+      status: 503,
+      body: { error: 'WHATSAPP_APP_SECRET is not configured for non-simulated mode', code: 'WEBHOOK_SECRET_MISSING' },
+    };
+  }
 
   // 1. Bounded size
   const byteLen = new TextEncoder().encode(rawBody).byteLength;

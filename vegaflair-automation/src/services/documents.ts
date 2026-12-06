@@ -10,9 +10,12 @@ import {
   recordAuditLog,
 } from '../utils/ids.js';
 import { nameSimilarity, normalizeNigerianPhone } from '../utils/phone.js';
+import { isLoopbackHostname } from '../utils/security.js';
 import { syncMeasurementToSheets } from './sheets.js';
 
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB per file
+export const DEFAULT_QR_SESSION_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const MAX_QR_SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutes max
 
 export const ALLOWED_DOCUMENT_MIMES = new Set([
   'image/jpeg',
@@ -51,6 +54,77 @@ export interface UncertaintyFlag {
   severity: 'warning' | 'critical';
 }
 
+export function validatePhoneFacingBaseUrl(
+  rawUrl: string
+): { ok: true; origin: string } | { ok: false; code: string; error: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return {
+      ok: false,
+      code: 'INVALID_QR_BASE_URL',
+      error: `Invalid phone-facing upload URL "${rawUrl}". Provide a valid http:// or https:// LAN/public origin.`,
+    };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      code: 'INVALID_QR_BASE_URL',
+      error: 'Phone-facing QR upload URL must use http:// or https://.',
+    };
+  }
+  if (isLoopbackHostname(parsed.hostname)) {
+    return {
+      ok: false,
+      code: 'LOOPBACK_QR_ORIGIN_BLOCKED',
+      error:
+        `Refused to encode loopback address (${parsed.hostname}) into a mobile QR code. Separate phones cannot open localhost/127.0.0.1. Configure PUBLIC_APP_URL or MOBILE_UPLOAD_BASE_URL with a LAN IP or HTTPS tunnel URL.`,
+    };
+  }
+  return { ok: true, origin: parsed.origin };
+}
+
+export function resolveMobileUploadOrigin(
+  env: Env,
+  request: Request,
+  overrideBaseUrl?: string | null
+): { ok: true; origin: string; source: string } | { ok: false; code: string; error: string } {
+  const candidates: Array<{ value: string | undefined | null; source: string }> = [
+    { value: overrideBaseUrl, source: 'owner_override' },
+    { value: env.PUBLIC_APP_URL, source: 'PUBLIC_APP_URL' },
+    { value: env.MOBILE_UPLOAD_BASE_URL, source: 'MOBILE_UPLOAD_BASE_URL' },
+  ];
+
+  // Check reverse-proxy forwarded host first, then request URL host
+  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const fwdProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+  if (fwdHost) {
+    candidates.push({ value: `${fwdProto}://${fwdHost}`, source: 'x-forwarded-host' });
+  }
+  const reqUrl = new URL(request.url);
+  candidates.push({ value: reqUrl.origin, source: 'request_host' });
+
+  for (const c of candidates) {
+    if (!c.value || !c.value.trim()) continue;
+    const checked = validatePhoneFacingBaseUrl(c.value);
+    if (checked.ok) {
+      return { ok: true, origin: checked.origin, source: c.source };
+    }
+    // If an explicit override or env var was provided and invalid/loopback, fail immediately with that error
+    if (c.source === 'owner_override' || c.source === 'PUBLIC_APP_URL' || c.source === 'MOBILE_UPLOAD_BASE_URL') {
+      return checked;
+    }
+  }
+
+  return {
+    ok: false,
+    code: 'LOOPBACK_QR_ORIGIN_BLOCKED',
+    error:
+      'Cannot generate a mobile QR code pointing to localhost/127.0.0.1. Start the server on a LAN interface or set PUBLIC_APP_URL / MOBILE_UPLOAD_BASE_URL to a phone-reachable address.',
+  };
+}
+
 export async function createQrUploadSession(
   env: Env,
   params: {
@@ -62,11 +136,17 @@ export async function createQrUploadSession(
     maxFiles?: number;
   }
 ) {
+  const baseCheck = validatePhoneFacingBaseUrl(params.baseUrl);
+  if (!baseCheck.ok) {
+    throw new Error(baseCheck.error);
+  }
+
   const token = generateRandomToken(24);
   const tokenHash = await sha256Hex(token);
   const sessionId = newUuid();
   const ts = nowIso();
-  const ttlMs = params.ttlMs ?? 15 * 60 * 1000; // 15 minutes
+  const rawTtl = params.ttlMs ?? DEFAULT_QR_SESSION_TTL_MS;
+  const ttlMs = Math.min(MAX_QR_SESSION_TTL_MS, rawTtl);
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
   const maxFiles = Math.min(20, Math.max(1, params.maxFiles ?? 10));
 
@@ -89,7 +169,7 @@ export async function createQrUploadSession(
     )
     .run();
 
-  const uploadUrl = `${params.baseUrl.replace(/\/$/, '')}/mobile-upload?token=${encodeURIComponent(token)}`;
+  const uploadUrl = `${baseCheck.origin}/mobile-upload?token=${encodeURIComponent(token)}`;
   const qrSvg = await QRCode.toString(uploadUrl, {
     type: 'svg',
     margin: 2,
@@ -103,20 +183,40 @@ export async function createQrUploadSession(
     action: 'qr_upload_session_created',
     entityType: 'upload_session',
     entityId: sessionId,
-    details: { expiresAt, maxFiles, scope: 'document_upload_only' },
+    details: { expiresAt, maxFiles, scope: 'document_upload_only', origin: baseCheck.origin },
   });
 
   return {
     sessionId,
     token,
     uploadUrl,
+    origin: baseCheck.origin,
     qrSvg,
     expiresAt,
     maxFiles,
     scope: 'document_upload_only',
     securityNote:
-      'First-party expiring QR session (zero third-party relay; @tokshare/pick rejected on privacy audit). Scoped strictly to file upload — exposes no client data.',
+      'First-party short-lived QR session (zero third-party relay; non-loopback phone-facing address). Scoped strictly to document upload — exposes zero client records.',
   };
+}
+
+export async function revokeQrUploadSession(env: Env, sessionId: string, ownerId: string) {
+  const ts = nowIso();
+  const res = await env.DB
+    .prepare(`UPDATE upload_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`)
+    .bind(ts, sessionId)
+    .run();
+  if ((res.meta.changes ?? 0) === 0) {
+    return { ok: false as const, status: 404, error: 'Active upload session not found.' };
+  }
+  await recordAuditLog(env.DB, {
+    actorType: 'owner',
+    actorId: ownerId,
+    action: 'qr_upload_session_revoked',
+    entityType: 'upload_session',
+    entityId: sessionId,
+  });
+  return { ok: true as const, sessionId, revokedAt: ts };
 }
 
 export async function validateUploadSessionToken(env: Env, rawToken: string | null) {
@@ -253,7 +353,7 @@ export function parseMeasurementText(rawText: string): {
   const clientNameMatch = text.match(/(?:client|name)\s*[:\-]\s*([^\n\r]+)/i);
   const phoneMatch = text.match(/(?:phone|whatsapp|tel|mobile)\s*[:\-]\s*([+\d\s\-()]{10,20})/i);
   const dateMatch = text.match(/(?:date)\s*[:\-]\s*(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})/i);
-  const fabricMatch = text.match(/(?:fabric|design notes?|style notes?)\s*[:\-]\s*([^\n\r]+)/i);
+  const fabricMatch = text.match(/(?:fabric(?:\s*(?:\/|\s)?\s*design)?\s*notes?|fabric|design notes?|style notes?)\s*[:\-]\s*([^\n\r]+)/i);
   const alterationMatch = text.match(/(?:alteration(?:s)?(?: notes?)?)\s*[:\-]\s*([^\n\r]+)/i);
   const fitMatch = text.match(/(?:fit(?: preferences?)?)\s*[:\-]\s*([^\n\r]+)/i);
 
@@ -273,6 +373,21 @@ export function parseMeasurementText(rawText: string): {
       reason: 'Primary measurements (bust/waist/hips) could not be reliably read from this document — enter or confirm manually.',
       severity: 'critical',
     });
+  } else {
+    const coreChecks: Array<[string, number | null]> = [
+      ['bust', bust],
+      ['waist', waist],
+      ['hips', hips],
+    ];
+    for (const [fieldName, val] of coreChecks) {
+      if (val === null && !uncertaintyFlags.some((f) => f.field === fieldName)) {
+        uncertaintyFlags.push({
+          field: fieldName,
+          reason: `Core measurement "${fieldName}" was not detected by extraction — verify the original image/document and enter manually if present.`,
+          severity: 'warning',
+        });
+      }
+    }
   }
 
   let normalizedPhone: string | null = null;
@@ -408,26 +523,77 @@ export async function ingestUploadedDocument(
     documentCode: docCode,
   });
 
-  // Extract raw text based on MIME type (local-first, zero paid AI APIs)
+  // Extract raw text based on MIME type using real local open-source OCR (Tesseract WASM) or configured OSS OCR service
   let rawText = '';
+  let ocrEngine = 'none';
+  let ocrConfidence: number | null = null;
+  const ocrWarnings: string[] = [];
+
   if (input.ocrTextHint && input.ocrTextHint.trim()) {
     rawText = input.ocrTextHint.trim();
+    ocrEngine = 'manual_text_hint';
   } else if (mime === 'text/plain') {
     rawText = new TextDecoder('utf-8', { fatal: false }).decode(input.bytes);
+    ocrEngine = 'plain_text_utf8';
   } else if (mime === 'application/pdf') {
     rawText = extractTextFromPdfBytes(input.bytes);
+    ocrEngine = 'pdf_literal_text_extractor';
   } else if (mime.startsWith('image/')) {
-    // Check if image bytes include embedded UTF-8 measurement note comment or fallback to OCR review prompt
-    const decoded = new TextDecoder('latin1').decode(input.bytes);
-    const noteMatch = decoded.match(/VGF-OCR-TEXT:([\s\S]{10,1200})END-VGF-OCR/);
-    if (noteMatch) {
-      rawText = noteMatch[1]!.trim();
+    if (env.OCR_ADAPTER) {
+      try {
+        const ocrRes = await env.OCR_ADAPTER.recognizeImage(input.bytes, mime);
+        rawText = ocrRes.text;
+        ocrEngine = ocrRes.engine;
+        ocrConfidence = ocrRes.confidence;
+        ocrWarnings.push(...ocrRes.warnings);
+      } catch (err) {
+        ocrEngine = `${env.OCR_ADAPTER.mode}_error`;
+        ocrWarnings.push(
+          `Local OCR failed (${err instanceof Error ? err.message : String(err)}). Inspect the uploaded photo and enter measurements manually.`
+        );
+      }
+    } else if (env.OCR_SERVICE_URL) {
+      try {
+        const resp = await fetch(env.OCR_SERVICE_URL, {
+          method: 'POST',
+          headers: { 'content-type': mime },
+          body: new Uint8Array(input.bytes),
+        });
+        if (!resp.ok) {
+          throw new Error(`OCR service responded HTTP ${resp.status}`);
+        }
+        const data = (await resp.json()) as {
+          text?: string;
+          confidence?: number | null;
+          engine?: string;
+          warnings?: string[];
+        };
+        rawText = (data.text ?? '').trim();
+        ocrEngine = data.engine ?? 'remote_ocr_service';
+        ocrConfidence = typeof data.confidence === 'number' ? data.confidence : null;
+        if (Array.isArray(data.warnings)) ocrWarnings.push(...data.warnings);
+      } catch (err) {
+        ocrEngine = 'remote_ocr_service_error';
+        ocrWarnings.push(
+          `External open-source OCR service error (${err instanceof Error ? err.message : String(err)}). Inspect photo and enter measurements manually.`
+        );
+      }
     } else {
-      rawText = `Photo uploaded (${safeName}). Local OCR worker queued — review or enter measurements below.`;
+      ocrEngine = 'unavailable';
+      ocrWarnings.push(
+        'No photo OCR engine is attached to this runtime. Inspect the uploaded photo directly and enter measurements manually (or run with local Tesseract WASM / OCR_SERVICE_URL).'
+      );
     }
   }
 
   const { fields, uncertaintyFlags } = parseMeasurementText(rawText);
+  for (const w of ocrWarnings) {
+    uncertaintyFlags.push({
+      field: 'ocr',
+      reason: w,
+      severity: ocrEngine === 'unavailable' || ocrEngine.endsWith('_error') || !rawText ? 'critical' : 'warning',
+    });
+  }
   const proposal = await proposeClientMatch(env, fields, input.hintClientId);
 
   if (!proposal.clientId) {
@@ -488,7 +654,14 @@ export async function ingestUploadedDocument(
     action: 'document_uploaded_and_parsed',
     entityType: 'document',
     entityId: docId,
-    details: { docCode, mime, sizeBytes: input.bytes.byteLength, proposedClientId: proposal.clientId },
+    details: {
+      docCode,
+      mime,
+      sizeBytes: input.bytes.byteLength,
+      proposedClientId: proposal.clientId,
+      ocrEngine,
+      ocrConfidence,
+    },
   });
 
   const doc = await env.DB.prepare(`SELECT * FROM documents WHERE id = ?`).bind(docId).first();
@@ -498,6 +671,11 @@ export async function ingestUploadedDocument(
     extractedFields: fields,
     uncertaintyFlags,
     proposedMatch: proposal,
+    ocrMeta: {
+      engine: ocrEngine,
+      confidence: ocrConfidence,
+      warnings: ocrWarnings,
+    },
   };
 }
 
