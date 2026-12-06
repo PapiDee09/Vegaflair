@@ -1,0 +1,9 @@
+# Local development secrets for VEGAFLAIR Smart Client Intelligence & Automation
+# Copy to .dev.vars for local testing. Never commit real credentials.
+
+WHATSAPP_VERIFY_TOKEN=vegaflair-local-verify-token
+WHATSAPP_APP_SECRET=vegaflair-local-meta-app-secret
+SHOPIFY_WEBHOOK_SECRET=vegaflair-local-shopify-hmac-secret
+BACKUP_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+OWNER_DEMO_PASSCODE=vegaflair-owner-2026
+SESSION_SIGNING_SECRET=vegaflair-local-session-secret

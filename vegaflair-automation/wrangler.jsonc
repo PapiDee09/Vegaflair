@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vegaflair-automation",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-02-14",
+  "compatibility_flags": ["nodejs_compat"],
+  "dev": {
+    "port": 8787,
+    "local_protocol": "http"
+  },
+  "vars": {
+    "ENVIRONMENT": "development",
+    "TENANT_ID": "vegaflair",
+    "BRAND_NAME": "VEGAFLAIR",
+    "SHOPIFY_STOREFRONT_URL": "https://shop.vegaflair.com",
+    "WHATSAPP_BUSINESS_NUMBER": "+2348090000100",
+    "WHATSAPP_RECEIVING_WA_ID": "2348090000100",
+    "SIMULATION_MODE": "true",
+    "GOOGLE_SHEETS_MODE": "simulated",
+    "BACKUP_ADAPTER_MODE": "local_encrypted_r2_sim"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vegaflair-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+  // Production R2 bucket binding (uncomment when Cloudflare R2 bucket is provisioned):
+  // "r2_buckets": [
+  //   {
+  //     "binding": "BACKUPS_BUCKET",
+  //     "bucket_name": "vegaflair-cold-backups"
+  //   }
+  // ]
+}

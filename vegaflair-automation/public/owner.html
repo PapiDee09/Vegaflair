@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VEGAFLAIR — Owner Atelier</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="/owner" class="brand-lockup" id="ownerHomeLogo">
+          <img src="/assets/vegaflair-logo.png" alt="VEGAFLAIR logo" />
+          <div>
+            <span class="brand-title">VEGAFLAIR</span>
+            <span class="brand-sub">Private Owner Atelier</span>
+          </div>
+        </a>
+        <div class="topbar-actions">
+          <a href="/" class="btn btn-ghost">Customer Portal</a>
+          <button type="button" id="ownerSignOutBtn" class="btn btn-outline hidden" style="min-height:38px;padding:0.4rem 0.9rem;font-size:0.84rem;">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="ownerAlert" class="hidden"></div>
+
+      <!-- OWNER SIGN-IN GATE -->
+      <section id="ownerAuthView" class="container-narrow" style="padding:0;">
+        <div class="card card-elevated stack">
+          <div style="text-align:center;">
+            <span class="badge badge-sim">Private Owner Access · Prototype Auth</span>
+            <h1 style="margin-top:0.5rem;">VEGAFLAIR Atelier Sign In</h1>
+            <p class="muted" style="margin-top:0.3rem;">
+              Protected workspace for client dossiers, measurements, order acceptance, and document approval.
+            </p>
+          </div>
+          <form id="ownerLoginForm" class="stack">
+            <div class="field" style="margin:0;">
+              <label for="ownerPasscode">Owner Passcode</label>
+              <input id="ownerPasscode" class="input mono" type="password" value="vegaflair-owner-2026" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Enter Owner Atelier</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- OWNER HOME: EXACTLY THREE PRIMARY ACTIONS -->
+      <section id="ownerHomeView" class="hidden stack-lg">
+        <div class="row-between">
+          <div>
+            <p class="eyebrow">VEGAFLAIR Creative Director</p>
+            <h1>What would you like to do?</h1>
+          </div>
+          <span class="badge badge-sim">Local Prototype · Simulated External APIs</span>
+        </div>
+
+        <div class="grid-3">
+          <!-- PRIMARY ACTION 01 -->
+          <button type="button" class="owner-action-tile" id="btnFindClient">
+            <div>
+              <div class="owner-action-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              </div>
+              <h2>Find Client</h2>
+              <p class="muted">Search by name, Client ID, or WhatsApp number to view history, measurements, fittings &amp; leads.</p>
+            </div>
+            <div id="badgeClientsAttention" class="row" style="margin-top:0.9rem;"></div>
+          </button>
+
+          <!-- PRIMARY ACTION 02 -->
+          <button type="button" class="owner-action-tile" id="btnUpdateOrder">
+            <div>
+              <div class="owner-action-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              </div>
+              <h2>Update Order</h2>
+              <p class="muted">Progress garment stages, accept confirmed WhatsApp orders, and reconcile Shopify orders.</p>
+            </div>
+            <div id="badgeOrdersAttention" class="row" style="margin-top:0.9rem;"></div>
+          </button>
+
+          <!-- PRIMARY ACTION 03 -->
+          <button type="button" class="owner-action-tile" id="btnUploadDocs">
+            <div>
+              <div class="owner-action-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              </div>
+              <h2>Upload Documents</h2>
+              <p class="muted">Capture measurement sheets on your phone, transfer via QR, and approve extracted records.</p>
+            </div>
+            <div id="badgeDocsAttention" class="row" style="margin-top:0.9rem;"></div>
+          </button>
+        </div>
+
+        <!-- Quiet Secondary Utility Bar (does not compete with the 3 primary actions) -->
+        <div class="utility-bar">
+          <button type="button" class="btn btn-ghost" id="openAnalyticsBtn">Conversion &amp; Attribution</button>
+          <button type="button" class="btn btn-ghost" id="openSheetsBtn">9-Section Register (Sheets)</button>
+          <button type="button" class="btn btn-ghost" id="openBackupsBtn">Cold Backup &amp; Recovery</button>
+          <button type="button" class="btn btn-ghost" id="openSimLabBtn">Shopify &amp; WhatsApp Simulator</button>
+        </div>
+      </section>
+
+      <!-- DYNAMIC WORKSPACE PANEL (Rendered when an action or secondary tool is active) -->
+      <section id="workspaceView" class="hidden stack-lg">
+        <div class="row-between">
+          <button type="button" id="backToHomeBtn" class="btn btn-outline" style="min-height:40px;padding:0.4rem 1rem;">← Back to Atelier Home</button>
+          <span id="workspaceBadge" class="badge badge-accent">Workspace</span>
+        </div>
+        <div id="workspaceBody" class="stack-lg"></div>
+      </section>
+    </main>
+
+    <!-- MODAL CONTAINER -->
+    <div id="ownerModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-sheet" id="ownerModalContent"></div>
+    </div>
+
+    <script src="/owner.js"></script>
+  </body>
+</html>

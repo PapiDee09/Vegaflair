@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VEGAFLAIR — Scoped Mobile Upload</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-lockup">
+          <img src="/assets/vegaflair-logo.png" alt="VEGAFLAIR logo" />
+          <div>
+            <span class="brand-title">VEGAFLAIR</span>
+            <span class="brand-sub">Scoped QR Document Upload</span>
+          </div>
+        </div>
+        <span class="badge badge-neutral">Upload Only</span>
+      </div>
+    </header>
+
+    <main class="container-narrow">
+      <div id="qrStatusAlert" class="alert alert-info">Validating your expiring upload session...</div>
+
+      <section id="qrUploadCard" class="card card-elevated stack hidden">
+        <div>
+          <p class="eyebrow">Private First-Party Transfer</p>
+          <h1>Send Documents to Atelier</h1>
+          <p class="muted" style="margin-top:0.3rem;">
+            Files go directly into VEGAFLAIR's parsing &amp; human-review queue. No customer records are accessible from this upload session.
+          </p>
+        </div>
+
+        <div id="qrMeta" class="row muted" style="font-size:0.82rem;"></div>
+
+        <div class="stack">
+          <label class="btn btn-accent btn-block" style="cursor:pointer;">
+            📷 Capture Measurement Sheet with Camera
+            <input id="qrCameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+          <label class="btn btn-primary btn-block" style="cursor:pointer;">
+            📄 Choose Photos or PDFs from Phone
+            <input id="qrFilesInput" type="file" accept="image/*,.pdf,.txt" multiple class="hidden" />
+          </label>
+        </div>
+
+        <div id="qrUploadLog" class="stack"></div>
+      </section>
+    </main>
+
+    <script>
+      (async () => {
+        const params = new URLSearchParams(window.location.search);
+        const token = params.get('token');
+        const alertEl = document.getElementById('qrStatusAlert');
+        const cardEl = document.getElementById('qrUploadCard');
+        const metaEl = document.getElementById('qrMeta');
+        const logEl = document.getElementById('qrUploadLog');
+
+        if (!token) {
+          alertEl.className = 'alert alert-danger';
+          alertEl.textContent = 'Missing QR upload session token. Generate a QR code from the VEGAFLAIR Owner Atelier.';
+          return;
+        }
+
+        const valRes = await fetch(`/api/upload-sessions/validate?token=${encodeURIComponent(token)}`);
+        const valData = await valRes.json().catch(() => ({}));
+        if (!valRes.ok) {
+          alertEl.className = 'alert alert-danger';
+          alertEl.textContent = valData.error || 'This QR upload session is invalid or has expired.';
+          return;
+        }
+
+        alertEl.className = 'alert alert-success';
+        alertEl.textContent = 'Upload session verified. Capture or select measurement documents below.';
+        cardEl.classList.remove('hidden');
+        metaEl.innerHTML = `<span>Scope: <strong>${valData.scope}</strong></span><span>Remaining files: <strong>${valData.remainingFiles}</strong></span>`;
+
+        async function uploadFiles(files) {
+          if (!files || files.length === 0) return;
+          const fd = new FormData();
+          for (const f of files) fd.append('files', f);
+          const r = await fetch(`/api/upload-sessions/upload?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            body: fd,
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            logEl.insertAdjacentHTML('afterbegin', `<div class="alert alert-danger">${d.error || 'Upload failed.'}</div>`);
+            return;
+          }
+          logEl.insertAdjacentHTML(
+            'afterbegin',
+            `<div class="alert alert-success">Uploaded ${d.count} file(s) cleanly! Return to the VEGAFLAIR Owner Atelier to review and approve extracted measurements.</div>`
+          );
+        }
+
+        document.getElementById('qrCameraInput').addEventListener('change', (e) => uploadFiles(e.target.files));
+        document.getElementById('qrFilesInput').addEventListener('change', (e) => uploadFiles(e.target.files));
+      })();
+    </script>
+  </body>
+</html>
